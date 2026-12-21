@@ -50,6 +50,7 @@ from ..report import to_html, to_json, to_markdown
 from ..scope import Scope
 from ..toolpacks import REGISTRY, merged_policy, resolve
 from ..validation import preflight
+from . import netacl
 
 try:
     import yaml  # type: ignore
@@ -1039,6 +1040,20 @@ class Handler(BaseHTTPRequestHandler):
         morsel = jar.get(COOKIE)
         return morsel.value if morsel else None
 
+    def _token_ok(self, candidate: str | None) -> bool:
+        """The token is right and (when PENLOCAL_API_ALLOWED_IPS is set) the request comes from a listed address."""
+        if not self.app.check_token(candidate):
+            return False
+        return netacl.ip_allowed(netacl.client_ip(self.client_address[0], self.headers))
+
+    def _web_token_login(self, candidate: str | None):
+        """The token login of the web page (token in the URL or the login form)."""
+        if not self.app.check_token(candidate):
+            time.sleep(0.5)
+            raise ApiError(401, "wrong access token")
+        if not self._token_ok(candidate):
+            raise ApiError(403, "the access token may not be used from your IP address")
+
     def _cookie_header(self, token: str) -> str:
         return f"{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict"
 
@@ -1096,7 +1111,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._check_post()
             if path == "/api/login" and method == "POST":
                 return self._login()
-            if not self.app.check_token(self._token()):
+            if not self._token_ok(self._token()):
                 raise ApiError(401, "access token required")
             return self._api(method, path, qs)
         except ApiError as exc:
@@ -1111,8 +1126,7 @@ class Handler(BaseHTTPRequestHandler):
         token = (qs.get("token") or [None])[0]
         if path == "/" and token:
             # Trade the token in the URL for a cookie and drop it from the address bar.
-            if not self.app.check_token(token):
-                raise ApiError(401, "wrong access token")
+            self._web_token_login(token)
             self._send(303, b"", "text/plain", {"Location": "/",
                                                  "Set-Cookie": self._cookie_header(token)})
             return
@@ -1125,9 +1139,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _login(self):
         token = str(self._body().get("token") or "").strip()
-        if not self.app.check_token(token):
-            time.sleep(0.5)
-            raise ApiError(401, "wrong access token")
+        self._web_token_login(token)
         self._json(200, {"ok": True}, {"Set-Cookie": self._cookie_header(token)})
 
     def _api(self, method: str, path: str, qs: dict):
