@@ -93,3 +93,8 @@ cd web && npm ci
 npm run dev          # Vite on :5173, proxying /api to `penlocal serve --port 8770`
 npm test && npm run build
 ```
+### Limit where the token works
+| Variable | Default | Meaning |
+|---|---|---|
+| `PENLOCAL_API_ALLOWED_IPS` | *(empty: any address)* | Comma-separated IPs/CIDRs, e.g. `192.168.1.10, 10.0.0.0/8`. When set, a request that authenticates with the token from any other address is refused. An entry that is not an address or network is ignored and logged; a list with only such entries lets nobody in. A single sign-on session is not checked. |
+| `PENLOCAL_TRUST_PROXY` | `0` | `1` behind a reverse proxy: the client address is then the **last** `X-Forwarded-For` entry (the one your proxy added). Only set it when every request passes through such a proxy. |

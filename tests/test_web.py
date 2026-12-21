@@ -230,3 +230,35 @@ if __name__ == "__main__":
             print(f"  FAIL  {fn.__name__}: {type(e).__name__}: {e}")
     print(f"\n{len(fns) - failed}/{len(fns)} passed")
     sys.exit(1 if failed else 0)
+
+
+# ---------- token IP allowlist ----------
+def test_token_ip_allowlist(monkeypatch):
+    _app, srv, c, _ = start()
+    try:
+        monkeypatch.delenv("PENLOCAL_API_ALLOWED_IPS", raising=False)
+        assert c.call("status")[0] == 200  # off by default
+        monkeypatch.setenv("PENLOCAL_API_ALLOWED_IPS", "203.0.113.0/24")  # the test client is 127.0.0.1
+        assert c.call("status")[0] == 401
+        monkeypatch.setenv("PENLOCAL_API_ALLOWED_IPS", "10.0.0.0/8, 127.0.0.1")
+        assert c.call("status")[0] == 200
+        monkeypatch.setenv("PENLOCAL_API_ALLOWED_IPS", "not-an-ip")  # only bad entries: nobody
+        assert c.call("status")[0] == 401
+        # the web token login refuses an address outside the list too (403)
+        monkeypatch.setenv("PENLOCAL_API_ALLOWED_IPS", "203.0.113.0/24")
+        assert Client(c.base.replace("/api/", "/"), None).call("api/login", {"token": "t"})[0] == 403
+    finally:
+        srv.shutdown()
+
+
+def test_token_allowlist_proxy_header(monkeypatch):
+    _app, srv, c, _ = start()
+    try:
+        monkeypatch.setenv("PENLOCAL_API_ALLOWED_IPS", "198.51.100.7")
+        monkeypatch.setenv("PENLOCAL_TRUST_PROXY", "1")
+        assert c.call("status", headers={"X-Forwarded-For": "1.2.3.4, 198.51.100.7"})[0] == 200  # added by the proxy
+        assert c.call("status", headers={"X-Forwarded-For": "198.51.100.7, 1.2.3.4"})[0] == 401  # forged first entry
+        monkeypatch.delenv("PENLOCAL_TRUST_PROXY")
+        assert c.call("status", headers={"X-Forwarded-For": "1.2.3.4, 198.51.100.7"})[0] == 401  # ignored without it
+    finally:
+        srv.shutdown()
