@@ -64,10 +64,17 @@ The per-task agent loop that sits between Planner and Verifier is `executor.py`.
 role is just a model handle (Ollama, an OpenAI-compatible server, or the mock)
 pointed at whatever model you choose. See [Backends](#backends--the-brain-is-swappable).
 
-```
- plan ─▶ for each task: execute (sandbox+audit) ─▶ verify ─▶ assess ─▶ report
-   ▲                         │ risky step?                      │
- Planner                operator approval                  dedupe/chains/score
+```mermaid
+flowchart LR
+  scope[/Scope file/] --> planner[Planner<br>threat model and task list]
+  planner --> exec[Executor<br>agent loop per task]
+  exec <--> sandbox[Sandbox<br>scope check, denylist, timeout]
+  sandbox -. "risky step" .-> op([Operator approval])
+  sandbox --> audit[(Auditlog<br>append-only JSONL)]
+  exec --> verifier[Verifier<br>a different model]
+  audit --> verifier
+  verifier --> assessor[Assessor<br>dedupe, chains, risk score]
+  assessor --> report[/Report/]
 ```
 
 ---
