@@ -38,8 +38,17 @@ data leaves your machine.
 | **Verifier** | `verifier.py` | A *different* model re-judges each finding against the raw evidence |
 | **Assessor** | `assessor.py` | Dedupes, normalises severity, finds attack chains, scores risk |
 
-```
- plan ─▶ for each task: execute (sandbox+audit) ─▶ verify ─▶ assess ─▶ report
+```mermaid
+flowchart LR
+  scope[/Scope file/] --> planner[Planner<br>threat model and task list]
+  planner --> exec[Executor<br>agent loop per task]
+  exec <--> sandbox[Sandbox<br>scope check, denylist, timeout]
+  sandbox -. "risky step" .-> op([Operator approval])
+  sandbox --> audit[(Auditlog<br>append-only JSONL)]
+  exec --> verifier[Verifier<br>a different model]
+  audit --> verifier
+  verifier --> assessor[Assessor<br>dedupe, chains, risk score]
+  assessor --> report[/Report/]
 ```
 
 !!! danger "Authorized use only"
